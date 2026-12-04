@@ -47,14 +47,27 @@ section.on{display:block}
 .soon .when{color:#A06F00} .urgent .when{color:var(--urgent)}
 .row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
 .acts{display:flex;gap:8px}
+.acts[hidden]{display:none}
 .btn{border:1.5px solid var(--spruce);background:transparent;border-radius:999px;padding:7px 14px;font-weight:600;font-size:14px;cursor:pointer}
 .btn.fill{background:var(--spruce);color:#fff}
 .btn.ghost{border-color:var(--line);color:var(--muted)}
 .empty{padding:48px 8px;text-align:center;color:var(--muted);font-size:16px;line-height:1.5}
 
 /* Congélateur, filtre, fruits et légumes */
-.search{position:relative;margin:0 0 8px}
-.search[hidden]{display:none}
+.toolrow{display:flex;gap:8px;align-items:center;margin:0 0 8px}
+.toolrow[hidden]{display:none}
+.toolrow .btn{flex:none;white-space:nowrap}
+.search{position:relative;flex:1;min-width:0}
+#selBar{position:fixed;left:0;right:0;bottom:calc(56px + env(safe-area-inset-bottom));z-index:11;background:var(--paper,#fff);border-top:1.5px solid var(--line);padding:10px 16px;box-shadow:0 -6px 18px rgba(0,0,0,.08)}
+#selBar[hidden]{display:none}
+#selBar .selinfo{font-size:14px;font-weight:600;margin-bottom:8px}
+#selBar .selbtns{display:flex;gap:8px}
+#selBar .selbtns .btn{flex:1;padding:10px 6px}
+#selBar .btn:disabled{opacity:.4}
+.btn.danger{border-color:#c0392b;color:#c0392b;background:transparent}
+.item.selmode .top{cursor:pointer}
+.item .pick{width:24px;height:24px;flex:none;accent-color:var(--spruce,#1f4d43)}
+.item.picked{background:rgba(31,77,67,.08)}
 .search input{width:100%;padding-right:40px}
 .search button{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:transparent;font-size:22px;line-height:1;padding:6px 10px;cursor:pointer;color:var(--muted,#888)}
 .search button[hidden]{display:none}
@@ -218,9 +231,12 @@ label{display:block;font-size:14px;font-weight:600;margin:12px 0 5px}
 </header>
 
 <section id="s-frigo" class="on">
-  <div class="search" id="searchBox" hidden>
-    <input type="text" inputmode="search" id="q" placeholder="Rechercher un produit…" autocomplete="off" autocapitalize="off" enterkeyhint="search" aria-label="Rechercher dans le stock">
-    <button type="button" id="qClear" aria-label="Effacer la recherche" hidden>×</button>
+  <div class="toolrow" id="toolRow" hidden>
+    <div class="search" id="searchBox">
+      <input type="text" inputmode="search" id="q" placeholder="Rechercher un produit…" autocomplete="off" autocapitalize="off" enterkeyhint="search" aria-label="Rechercher dans le stock">
+      <button type="button" id="qClear" aria-label="Effacer la recherche" hidden>×</button>
+    </div>
+    <button type="button" class="btn ghost" id="selToggle">Sélectionner</button>
   </div>
   <div class="seg" id="seg" hidden></div>
   <div id="frigo"></div>
@@ -287,6 +303,15 @@ label{display:block;font-size:14px;font-weight:600;margin:12px 0 5px}
   <div id="bilan"></div>
 </section>
 
+<div id="selBar" hidden>
+  <div class="selinfo" id="selInfo"></div>
+  <div class="selbtns">
+    <button class="btn ghost" id="selAll">Tout</button>
+    <button class="btn" id="selEat">Mangé</button>
+    <button class="btn" id="selBin">Jeté</button>
+    <button class="btn danger" id="selDel">Supprimer</button>
+  </div>
+</div>
 <button id="fab" class="on" aria-label="Ajouter un produit">+</button>
 
 <nav>
@@ -349,7 +374,7 @@ label{display:block;font-size:14px;font-weight:600;margin:12px 0 5px}
     <button class="btn ghost" id="cancelAdd">Annuler</button>
     <button class="btn fill" id="saveAdd">Ajouter au frigo</button>
   </div>
-  <button class="btn addonly" id="saveNext" style="width:100%;margin-top:10px;padding:12px;font-size:16px">Ajouter et scanner le suivant</button>
+  <button class="btn addonly" id="saveNext" style="width:100%;margin-top:10px;padding:12px;font-size:16px">Ajouter et en saisir un autre</button>
 </dialog>
 
 <!-- Congélation -->
@@ -487,7 +512,7 @@ state.planning = Array.isArray(state.planning) ? state.planning : [];
 let draft = {};          // infos Open Food Facts du produit en cours d'ajout
 
 /* ---------- API ---------- */
-const WANT_V = 4;                                   // version de Code.gs attendue par cette page
+const WANT_V = 5;                                   // version de Code.gs attendue par cette page
 const LONG = { recipes: 1, receipt: 1, plan: 1 };   // appels longs (IA) : hors file d'attente
 let sync = { ok: null, at: 0, msg: '', warn: 0, ver: null }, WARN = [];
 function setSync(p) { Object.assign(sync, p); renderSync(); }
@@ -617,7 +642,20 @@ const keyOf = i => String(i.code_barres || '').trim() || String(i.nom || '').tri
 const prodOf = key => state.produits.find(p => String(p.cle) === key);
 function stockOfKey(key) { return state.frigo.filter(i => keyOf(i) === key).reduce((s, i) => s + (Number(i.quantite) || 0), 0); }
 
-let Q = '';
+function renderSelBar() {
+  const on = selMode && TAB === 'frigo';
+  $('selBar').hidden = !on; $('fab').classList.toggle('on', !on && TAB === 'frigo');
+  $('selToggle').textContent = selMode ? 'Terminé' : 'Sélectionner';
+  document.body.style.paddingBottom = on ? 'calc(240px + env(safe-area-inset-bottom))' : '';
+  if (!on) return;
+  const ids = [...SEL], lines = state.frigo.filter(i => SEL.has(String(i.id)));
+  const units = lines.reduce((s, i) => s + (Number(i.quantite) || 0), 0);
+  $('selInfo').textContent = ids.length ? `${ids.length} ligne${ids.length > 1 ? 's' : ''} · ${units} unité${units > 1 ? 's' : ''}` : 'Touche les produits à sélectionner';
+  ['selEat', 'selBin', 'selDel'].forEach(b => $(b).disabled = !ids.length);
+  $('selAll').textContent = VIS.length && VIS.every(id => SEL.has(id)) ? 'Aucun' : 'Tout';
+}
+function setSelMode(on) { selMode = on; SEL = new Set(); renderFrigo(); }
+let Q = '', selMode = false, SEL = new Set(), VIS = [];
 function renderFrigo() {
   const all = state.frigo.map(i => ({ ...i, etat: i.etat || '', d: daysLeft(i.date_peremption) }));
   const first = {};
@@ -633,13 +671,18 @@ function renderFrigo() {
 
   // Le filtre n'apparaît que si le congélateur est utilisé
   const qn = norm(Q).trim();
-  $('searchBox').hidden = !all.length; $('qClear').hidden = !Q;
+  $('toolRow').hidden = !all.length; $('qClear').hidden = !Q;
   $('seg').hidden = (!nFrozen && !nPantry) || !!qn;
   $('seg').innerHTML = [['all', 'Tout', all.length], ['frais', 'Frigo', all.length - nFrozen - nPantry], ...(nPantry ? [['placard', 'Placard', nPantry]] : []), ['congele', 'Congélateur', nFrozen]]
     .filter(x => x[0] !== 'congele' || nFrozen).map(([k, t, n]) => `<button data-f="${k}" class="${filtre === k ? 'on' : ''}">${t} (${n})</button>`).join('');
 
   const items = qn ? all.filter(i => qn.split(/\s+/).every(w => norm(i.nom + ' ' + i.marque).includes(w)))
     : all.filter(i => filtre === 'all' || (filtre === 'congele' && i.etat === 'congele') || (filtre === 'placard' && isPantry(i)) || (filtre === 'frais' && i.etat !== 'congele' && !isPantry(i)));
+  VIS = items.map(i => String(i.id));
+  const live = new Set(all.map(i => String(i.id)));
+  SEL.forEach(id => { if (!live.has(id)) SEL.delete(id); });
+  if (!all.length) selMode = false;
+  renderSelBar();
   if (!items.length && qn) {
     $('frigo').innerHTML = `<div class="empty">Aucun produit « ${esc(Q.trim())} » en stock.<br><button class="btn" id="qToCourses" style="margin-top:10px">+ Ajouter « ${esc(Q.trim())} » aux courses</button></div>`;
     return;
@@ -662,8 +705,10 @@ function renderFrigo() {
       const opn = i.etat === '' ? `<button class="btn ghost" data-open="${id}">Ouvrir</button>` : '';
       const frz = i.etat === 'congele' ? `<button class="btn ghost" data-thaw="${id}">Décongeler</button>`
         : (i.etat === '' || i.etat === 'ouvert') ? `<button class="btn ghost" data-freeze="${id}">Congeler</button>` : '';
-      return `<div class="item ${tone} ${kind} ${again}">
-        <div class="top" data-edit="${id}" role="button" tabindex="0" aria-label="Modifier ${esc(i.nom)}">
+      const picked = selMode && SEL.has(String(i.id));
+      return `<div class="item ${tone} ${kind} ${again} ${selMode ? 'selmode' : ''} ${picked ? 'picked' : ''}">
+        <div class="top" ${selMode ? `data-sel="${id}" role="checkbox" aria-checked="${picked}"` : `data-edit="${id}" role="button"`} tabindex="0" aria-label="${selMode ? 'Sélectionner' : 'Modifier'} ${esc(i.nom)}">
+          ${selMode ? `<input type="checkbox" class="pick" tabindex="-1" ${picked ? 'checked' : ''} aria-hidden="true">` : ''}
           ${i.image ? `<img src="${esc(i.image)}" alt="" loading="lazy">` : '<div class="ph"></div>'}
           <div><div class="name">${esc(i.nom)}</div><div class="meta">${esc(i.marque)}${i.nutriscore ? ' · Nutri-Score ' + esc(String(i.nutriscore).toUpperCase()) : ''}${isPantry(i) && (filtre !== 'placard' || qn) ? ' · Placard' : ''}${i.etat === 'congele' && qn ? ' · Congélateur' : ''}</div></div>
           <div class="qty">×${esc(i.quantite)}</div>
@@ -671,7 +716,7 @@ function renderFrigo() {
         <div class="bar"><i style="width:${i.d === null ? 0 : pct}%"></i></div>
         <div class="row">
           <span class="when">${stateLabel(i)}</span>
-          <div class="acts">
+          <div class="acts" ${selMode ? 'hidden' : ''}>
             <button class="btn ghost" data-edit="${id}">Modifier</button>
             ${opn}${frz}
             <button class="btn" data-eat="${id}">Mangé</button>
@@ -1041,7 +1086,9 @@ function resetForm() {
   $('qte').value = 1; $('found').innerHTML = ''; $('sugg').hidden = true; $('prodBox').hidden = true;
   $('ficheOut').innerHTML = ''; $('ficheBox').hidden = true;
 }
+let addedN = 0;
 function openAdd() {
+  addedN = 0;
   resetForm();
   $('dlgAdd').classList.remove('editing');
   $('dlgTitle').textContent = 'Ajouter un produit';
@@ -1080,6 +1127,7 @@ async function saveAdd(next) {
     prix: $('prix').value, lieu,
   };
   remember({ code: payload.code_barres, nom, marque: payload.marque, image: payload.image, nutriscore: payload.nutriscore });
+  const camWasOn = scanning;                      // pour « en saisir un autre » : on ne rouvre la caméra que si elle servait
   await stopScan();
   if (editId) {
     $('dlgAdd').close();
@@ -1089,10 +1137,12 @@ async function saveAdd(next) {
     return;
   }
   api('addFrigo', payload);
-  if (next) {                                   // on enchaîne : formulaire vide, caméra rouverte
+  if (next) {                                   // on enchaîne : formulaire vide, prêt pour le suivant
+    addedN++;
     resetForm();
-    $('found').innerHTML = `<div class="found"><b>✓ ${esc(nom)} ajouté ${payload.lieu === 'placard' ? 'au placard' : 'au frigo'}</b></div>`;
-    startScan();
+    $('found').innerHTML = `<div class="found"><b>✓ ${esc(nom)} ajouté ${payload.lieu === 'placard' ? 'au placard' : 'au frigo'}</b>${addedN > 1 ? ` · ${addedN} produits ajoutés` : ''}</div>`;
+    $('dlgAdd').scrollTop = 0;
+    if (camWasOn) startScan(); else $('nom').focus();
   } else {
     $('dlgAdd').close();
     toast(payload.lieu === 'placard' ? 'Ajouté au placard' : 'Ajouté au frigo');
@@ -1684,6 +1734,7 @@ function coursesShareText() {
 /* ---------- Événements ---------- */
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   TAB = b.dataset.tab;
+  if (selMode) { selMode = false; SEL = new Set(); renderFrigo(); }
   document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === 's-' + TAB));
   $('fab').classList.toggle('on', TAB === 'frigo');
@@ -1713,6 +1764,8 @@ $('nom').addEventListener('change', suggestLieu);
 $('code').addEventListener('change', suggestLieu);
 $('saveAdd').onclick = () => saveAdd(false);
 $('saveNext').onclick = () => saveAdd(true);
+// Entrée dans nom / quantité / prix : ajoute et passe au suivant (pratique au retour des courses)
+['nom', 'qte', 'prix'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter' && !editId) { e.preventDefault(); saveAdd(true); } }));
 $('searchBtn').onclick = searchOFF;
 $('search').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); searchOFF(); } };
 $('sugg').onclick = e => { const b = e.target.closest('[data-sg]'); if (b) applyProduct(SUGG[+b.dataset.sg]); };
@@ -1723,8 +1776,12 @@ document.querySelectorAll('[data-plus]').forEach(b => b.onclick = () => $('dlc')
 $('frigo').onkeydown = e => {
   const ed = e.target.closest('.top[data-edit]');
   if (ed && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openEdit(ed.dataset.edit); }
+  const sl = e.target.closest('.top[data-sel]');
+  if (sl && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); sl.click(); }
 };
 $('frigo').onclick = e => {
+  const sl = e.target.closest('[data-sel]');
+  if (sl) { const id = sl.dataset.sel; SEL.has(id) ? SEL.delete(id) : SEL.add(id); renderFrigo(); return; }
   const ed = e.target.closest('[data-edit]');
   if (ed) { openEdit(ed.dataset.edit); return; }
   const fz = e.target.closest('[data-freeze]'), th = e.target.closest('[data-thaw]');
@@ -1770,11 +1827,25 @@ $('recettes').onclick = e => {
   toast(list.length > 1 ? 'Ingrédients ajoutés aux courses' : 'Ajouté aux courses');
 };
 
+$('selToggle').onclick = () => setSelMode(!selMode);
+$('selAll').onclick = () => { if (VIS.length && VIS.every(id => SEL.has(id))) SEL = new Set(); else VIS.forEach(id => SEL.add(id)); renderFrigo(); };
+async function bulk(mode) {
+  const ids = [...SEL]; if (!ids.length) return;
+  const lines = state.frigo.filter(i => SEL.has(String(i.id))), units = lines.reduce((s, i) => s + (Number(i.quantite) || 0), 0);
+  const what = `${ids.length} ligne${ids.length > 1 ? 's' : ''} (${units} unité${units > 1 ? 's' : ''})`;
+  const msg = mode === 'supprime' ? `Supprimer ${what} ? Rien ne sera noté dans le bilan anti-gaspi.`
+    : mode === 'jete' ? `Marquer ${what} comme jeté ? Ce sera noté dans le bilan.` : `Marquer ${what} comme mangé ?`;
+  if (!confirm(msg)) return;
+  statsAt = 0; setSelMode(false);
+  await api('removeMany', { ids, mode });
+  toast(mode === 'supprime' ? 'Supprimé' : mode === 'jete' ? 'Jeté · noté dans le bilan' : 'Bon appétit');
+}
+$('selEat').onclick = () => bulk('mange'); $('selBin').onclick = () => bulk('jete'); $('selDel').onclick = () => bulk('supprime');
 $('q').oninput = () => { Q = $('q').value; renderFrigo(); };
 $('qClear').onclick = () => { Q = ''; $('q').value = ''; renderFrigo(); $('q').focus(); };
 $('frigo').addEventListener('click', e => {
   if (!e.target.closest('#qToCourses')) return;
-  const v = Q.trim(); if (!v) return; Q = ''; $('q').value = ''; statsAt = 0; api('addCourse', { article: v, quantite: 1 }); toast('Ajouté aux courses');
+  const v = Q.trim(); if (!v) return; Q = ''; $('q').value = ''; statsAt = 0; renderFrigo(); api('addCourse', { article: v, quantite: 1 }); toast('Ajouté aux courses');
 });
 $('newCourse').addEventListener('input', () => {
   const v = $('newCourse').value.trim(), m = v.length >= 2 ? stockMatches(v) : [];
