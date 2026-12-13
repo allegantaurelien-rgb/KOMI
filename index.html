@@ -3,7 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1F4D43">
+<meta name="theme-color" content="#1F4D43" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D1614" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="KOMI">
 <title>KOMI</title>
@@ -11,217 +17,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.5/dist/iife/reader/index.js" defer></script>
-<style>
-:root{
-  --bg:#E9F0EC; --ink:#14302A; --muted:#5E7A72; --line:#C9D8D1;
-  --spruce:#1F4D43; --paper:#F8FBF9;
-  --fresh:#3E9B6B; --soon:#E8A317; --urgent:#D6452B;
-}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0}
-body{font-family:'Bricolage Grotesque',system-ui,sans-serif;background:var(--bg);color:var(--ink);
-  padding-bottom:calc(150px + env(safe-area-inset-bottom));min-height:100vh}
-button,input,select{font:inherit;color:inherit}
-:focus-visible{outline:3px solid var(--spruce);outline-offset:2px}
-
-header{padding:calc(20px + env(safe-area-inset-top)) 20px 14px}
-h1{margin:0;font-size:34px;font-weight:800;letter-spacing:-.02em;line-height:1}
-#summary{margin:8px 0 0;color:var(--muted);font-size:15px}
-#summary b{color:var(--urgent);font-weight:600}
-
-section{display:none;padding:0 20px}
-section.on{display:block}
-
-/* Lignes du frigo : une bande de fraîcheur qui raccourcit avec le temps */
-.item{padding:14px 0;border-bottom:1px solid var(--line)}
-.item .top{display:flex;gap:12px;align-items:center;cursor:pointer}
-.item img{width:48px;height:48px;object-fit:contain;background:var(--paper);border-radius:6px;flex:none}
-.item .ph{width:48px;height:48px;border-radius:6px;background:var(--paper);flex:none}
-.item .name{font-weight:600;font-size:17px;line-height:1.2}
-.item .meta{color:var(--muted);font-size:14px;margin-top:2px}
-.item .qty{margin-left:auto;font-weight:800;font-size:20px}
-.bar{height:6px;border-radius:3px;background:var(--line);margin:10px 0 8px;overflow:hidden}
-.bar i{display:block;height:100%;border-radius:3px;background:var(--fresh)}
-.soon .bar i{background:var(--soon)} .urgent .bar i{background:var(--urgent)}
-.when{font-size:14px;font-weight:600;color:var(--fresh)}
-.soon .when{color:#A06F00} .urgent .when{color:var(--urgent)}
-.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
-.acts{display:flex;gap:8px}
-.acts[hidden]{display:none}
-.dl{font-weight:600;opacity:.65}
-.dl.hot{color:#c0392b;opacity:1}
-.btn{border:1.5px solid var(--spruce);background:transparent;border-radius:999px;padding:7px 14px;font-weight:600;font-size:14px;cursor:pointer}
-.btn.fill{background:var(--spruce);color:#fff}
-.btn.ghost{border-color:var(--line);color:var(--muted)}
-.empty{padding:48px 8px;text-align:center;color:var(--muted);font-size:16px;line-height:1.5}
-
-/* Congélateur, filtre, fruits et légumes */
-.toolrow{display:flex;gap:8px;align-items:center;margin:0 0 8px}
-.toolrow[hidden]{display:none}
-.toolrow .btn{flex:none;white-space:nowrap}
-.search{position:relative;flex:1;min-width:0}
-#selBar{position:fixed;left:0;right:0;bottom:calc(56px + env(safe-area-inset-bottom));z-index:11;background:var(--paper,#fff);border-top:1.5px solid var(--line);padding:10px 16px;box-shadow:0 -6px 18px rgba(0,0,0,.08)}
-#selBar[hidden]{display:none}
-#selBar .selinfo{font-size:14px;font-weight:600;margin-bottom:8px}
-#selBar .selbtns{display:flex;gap:8px}
-#selBar .selbtns .btn{flex:1;padding:10px 6px}
-#selBar .btn:disabled{opacity:.4}
-.btn.danger{border-color:#c0392b;color:#c0392b;background:transparent}
-.item.selmode .top{cursor:pointer}
-.item .pick{width:24px;height:24px;flex:none;accent-color:var(--spruce,#1f4d43)}
-.item.picked{background:rgba(31,77,67,.08)}
-.search input{width:100%;padding-right:40px}
-.search button{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:transparent;font-size:22px;line-height:1;padding:6px 10px;cursor:pointer;color:var(--muted,#888)}
-.search button[hidden]{display:none}
-.stockhint{margin:-2px 0 8px;font-size:14px;padding:8px 12px;border-radius:12px;background:rgba(255,160,0,.14)}
-.stockhint[hidden]{display:none}
-.course .instock{font-size:12px;opacity:.7;margin-left:6px}
-.seg{display:flex;gap:8px;margin:0 0 4px;overflow-x:auto;scrollbar-width:none}
-.seg[hidden]{display:none}
-.seg button{flex:none;border:1.5px solid var(--line);background:transparent;border-radius:999px;padding:7px 14px;font-weight:600;font-size:14px;cursor:pointer}
-.seg button.on{background:var(--spruce);border-color:var(--spruce);color:#fff}
-.frozen:not(.soon):not(.urgent) .bar i{background:#4B8FC7}
-.frozen:not(.soon):not(.urgent) .when{color:#2F6EA3}
-.thawed .when{color:#A06F00}
-.hint{font-size:14px;color:var(--muted);margin:0 0 6px;line-height:1.4}
-.prod{margin-top:8px}
-.prod h3{font-size:14px;margin:12px 0 6px}
-.prod .chips{margin-top:0}
-.prod .chips button{padding:6px 12px}
-.acts{flex-wrap:wrap}
-
-/* Fiche produit */
-.fiche{margin-top:14px}
-.fiche-row{display:flex;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);font-size:15px;line-height:1.35}
-.fiche .badge{flex:none;min-width:34px;height:34px;padding:0 6px;border-radius:9px;display:grid;place-items:center;font-weight:800;font-size:15px}
-.fiche small{color:var(--muted)}
-.fiche a{color:var(--spruce);font-weight:600}
-.item.again{border-top:0;margin-top:-4px}
-.item.again .name{font-weight:600}
-
-/* Courses */
-.add{display:flex;gap:8px;margin-bottom:8px}
-input[type=text],input[type=number],input[type=date],input[type=url],input[type=password]{
-  width:100%;padding:12px 14px;font-size:16px;border:1.5px solid var(--line);border-radius:10px;background:var(--paper)}
-.course{display:flex;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid var(--line);font-size:17px}
-.course input{width:22px;height:22px;accent-color:var(--spruce);flex:none}
-.course.done span{text-decoration:line-through;color:var(--muted)}
-.course .x{margin-left:auto;background:none;border:0;font-size:22px;color:var(--muted);padding:4px 8px;cursor:pointer}
-
-/* Saison */
-.months{display:flex;gap:8px;overflow-x:auto;padding:2px 0 14px;scrollbar-width:none}
-.months button{flex:none;border:1.5px solid var(--line);background:transparent;border-radius:999px;padding:7px 14px;font-weight:600;cursor:pointer}
-.months button.on{background:var(--spruce);border-color:var(--spruce);color:#fff}
-.cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}
-.cols h2{font-size:18px;margin:0 0 8px}
-.cols ul{margin:0;padding:0;list-style:none}
-.cols li{padding:7px 0;border-bottom:1px solid var(--line);font-size:16px}
-
-/* Recettes */
-.rec-form{margin-bottom:18px}
-.rec-form input{max-width:100%}
-.rec-form button:disabled{opacity:.6;cursor:wait}
-.rec-alert{background:#FBE9E5;color:#8E2A16;padding:10px 12px;border-radius:10px;font-size:15px;margin:0 0 12px}
-.rec{border-bottom:1px solid var(--line);padding:4px 0}
-.rec summary{display:flex;justify-content:space-between;gap:12px;align-items:baseline;cursor:pointer;padding:12px 0;list-style:none}
-.rec summary::-webkit-details-marker{display:none}
-.rt{font-weight:600;font-size:18px;line-height:1.25}
-.rm{color:var(--muted);font-size:14px;flex:none}
-.rec p{margin:6px 0;font-size:15px}
-.rec ol{padding-left:20px;margin:10px 0 14px;line-height:1.5;font-size:16px}
-.rec-when{color:var(--muted);font-size:13px;margin-top:14px}
-
-/* Synchro, réglages */
-header{position:relative}
-#gear{position:absolute;right:20px;top:calc(20px + env(safe-area-inset-top));width:40px;height:40px;border-radius:50%;border:1.5px solid var(--line);background:transparent;font-size:20px;line-height:1;cursor:pointer;color:var(--muted)}
-.sync{display:block;border:0;background:none;padding:0;margin:4px 0 0;font-size:13px;color:var(--muted);text-align:left;cursor:default;font-weight:600}
-.sync:empty{display:none}
-.sync.ok{color:var(--fresh)} .sync.warn{color:#A06F00;cursor:pointer} .sync.bad{color:var(--urgent);cursor:pointer}
-.sync u{text-underline-offset:2px}
-.opened:not(.soon):not(.urgent) .bar i{background:#8AA79D}
-.opened:not(.soon):not(.urgent) .when{color:var(--spruce)}
-.aisle{font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:18px 0 2px}
-.chk{display:inline-flex;align-items:center;gap:8px;margin:0 16px 0 0;font-weight:600;font-size:15px}
-.chk input{width:20px;height:20px;accent-color:var(--spruce)}
-.editonly{display:none}.editing .editonly{display:block}
-textarea{width:100%;min-height:90px;padding:12px 14px;font:inherit;font-size:16px;border:1.5px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink)}
-.menu{display:grid;gap:8px;margin-top:6px}
-.menu .btn{width:100%;padding:12px;font-size:15px;text-align:left}
-.chips [data-rg].fill{color:#fff}
-.share-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-.errline{color:var(--urgent);font-size:14px;margin:8px 0 0;min-height:1em}
-
-/* Import d'un ticket */
-.imp{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
-.imp.off{opacity:.55}
-.imp > input[type=checkbox]{width:22px;height:22px;accent-color:var(--spruce);flex:none;margin-top:10px}
-.impf{flex:1;min-width:0}
-.improw{display:grid;grid-template-columns:64px 1fr 84px;gap:6px;margin-top:6px}
-.imp input[type=text],.imp input[type=number],.imp input[type=date]{padding:8px 10px;font-size:15px}
-
-/* Planning et bilan */
-.day h3{font-size:16px;margin:18px 0 2px}
-.meal{padding:10px 0;border-bottom:1px solid var(--line)}
-.meal .mt{display:flex;gap:10px;align-items:baseline;justify-content:space-between}
-.meal .mt b{font-size:17px;font-weight:600}
-.meal small{color:var(--muted);font-size:13px}
-.meal p{margin:4px 0 0;font-size:14px;line-height:1.4}
-.meal .x{background:none;border:0;font-size:20px;color:var(--muted);cursor:pointer;padding:0 4px}
-.plan-h{font-size:18px;margin:22px 0 0}
-.stat-hero{background:var(--paper);border-radius:14px;padding:16px;margin-bottom:16px;line-height:1.5;font-size:15px}
-.stat-hero .big{font-size:30px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
-.stat-hero small{color:var(--muted)}
-.mrow{display:grid;grid-template-columns:48px 1fr 64px;gap:10px;align-items:center;padding:6px 0;font-size:14px}
-.mrow span:last-child{text-align:right;color:var(--muted)}
-.mbar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--line)}
-.mbar i{display:block;height:100%}
-.mbar .g{background:var(--fresh)} .mbar .r{background:var(--urgent)}
-.top-list{margin:0;padding:0;list-style:none}
-.top-list li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:16px}
-.top-list small{color:var(--muted)}
-
-/* Navigation */
-/* Menu en bas de l'écran (plus de badge d'hébergeur qui gêne sur GitHub Pages) */
-nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--spruce);
-  padding-bottom:env(safe-area-inset-bottom);z-index:10}
-nav button{flex:1;background:none;border:0;color:#B8D3C9;padding:16px 0;font-weight:600;font-size:15px;cursor:pointer}
-nav button.on{color:#fff;box-shadow:inset 0 3px 0 #fff}
-#fab{position:fixed;right:18px;bottom:calc(76px + env(safe-area-inset-bottom));width:60px;height:60px;border-radius:50%;
-  border:0;background:var(--ink);color:#fff;font-size:32px;line-height:1;cursor:pointer;display:none;
-  box-shadow:0 6px 16px rgba(20,48,42,.35)}
-#fab.on{display:block}
-
-/* Fenêtres */
-dialog{border:0;border-radius:18px 18px 0 0;padding:20px;width:100%;max-width:560px;max-height:92dvh;overflow-y:auto;margin:auto auto 0;background:var(--bg);color:var(--ink)}
-.editing .addonly{display:none}
-.searchrow{display:flex;gap:8px}
-.sugg{margin-top:8px;border:1.5px solid var(--line);border-radius:10px;background:var(--paper);max-height:260px;overflow-y:auto}
-.sugg button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:8px 10px;cursor:pointer;font-size:15px}
-.sugg button:last-child{border-bottom:0}
-.sugg img,.sugg i{width:36px;height:36px;object-fit:contain;flex:none}
-.sugg small{color:var(--muted)}
-.sugg .none{padding:14px;color:var(--muted);font-size:15px}
-dialog::backdrop{background:rgba(20,48,42,.5)}
-dialog h2{margin:0 0 14px;font-size:22px}
-label{display:block;font-size:14px;font-weight:600;margin:12px 0 5px}
-.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
-#reader{position:relative;width:100%;aspect-ratio:1/1;border-radius:12px;overflow:hidden;margin-bottom:10px;background:#000}
-#reader video{width:100%;height:100%;object-fit:cover;display:block}
-#reader .guide{position:absolute;left:6%;width:88%;top:25%;height:50%;border:3px solid #fff;border-radius:10px;box-shadow:0 0 0 999px rgba(0,0,0,.4);pointer-events:none}
-.found{display:flex;gap:12px;align-items:center;margin-top:12px;padding:10px;background:var(--paper);border-radius:10px}
-.found img{width:44px;height:44px;object-fit:contain}
-.found small{color:var(--muted)}
-.found.note{display:block;font-size:15px;line-height:1.4}
-.found.err{background:#FBE9E5;color:#8E2A16}
-.foot{display:flex;gap:10px;margin-top:20px}
-.foot .btn{flex:1;padding:13px;font-size:16px}
-/* Le message est un "popover" : il s'affiche aussi au-dessus des fenêtres de saisie */
-#toast{position:fixed;inset:auto;margin:0;border:0;left:50%;bottom:calc(150px + env(safe-area-inset-bottom));transform:translateX(-50%);
-  background:var(--ink);color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;opacity:0;pointer-events:none;z-index:50;max-width:90%;width:max-content}
-#toast.on{opacity:1}
-#toast:popover-open{opacity:1}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 
@@ -316,12 +112,12 @@ label{display:block;font-size:14px;font-weight:600;margin:12px 0 5px}
 </div>
 <button id="fab" class="on" aria-label="Ajouter un produit">+</button>
 
-<nav>
-  <button data-tab="frigo" class="on">Stock</button>
-  <button data-tab="courses">Courses</button>
-  <button data-tab="recettes">Repas</button>
-  <button data-tab="saison">Saison</button>
-  <button data-tab="bilan">Bilan</button>
+<nav aria-label="Navigation">
+  <button data-tab="frigo" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="3"/><path d="M5 10h14M9 6v1.5M9 13v2.5"/></svg><span>Stock</span></button>
+  <button data-tab="courses"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M3 4h2.5l2.2 11h10.3l2-8H6.5"/></svg><span>Courses</span></button>
+  <button data-tab="recettes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18M5 19a7 7 0 0 1 14 0M12 8V6M10.5 6h3"/></svg><span>Repas</span></button>
+  <button data-tab="saison"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19c0-8 5-13 14-14 0 9-5 14-13 14"/><path d="M5 19c3-4 6-6 9-8"/></svg><span>Saison</span></button>
+  <button data-tab="bilan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-9M12 20V4M19 20v-6"/></svg><span>Bilan</span></button>
 </nav>
 
 <!-- Ajout produit -->
@@ -514,7 +310,7 @@ state.planning = Array.isArray(state.planning) ? state.planning : [];
 let draft = {};          // infos Open Food Facts du produit en cours d'ajout
 
 /* ---------- API ---------- */
-const WANT_V = 5;                                   // version de Code.gs attendue par cette page
+const WANT_V = 6;                                   // version de Code.gs attendue par cette page
 const LONG = { recipes: 1, receipt: 1, plan: 1 };   // appels longs (IA) : hors file d'attente
 let sync = { ok: null, at: 0, msg: '', warn: 0, ver: null }, WARN = [];
 function setSync(p) { Object.assign(sync, p); renderSync(); }
@@ -1811,6 +1607,8 @@ $('frigo').onkeydown = e => {
   if (sl && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); sl.click(); }
 };
 $('frigo').onclick = e => {
+  const pend = e.target.closest('[data-edit],[data-open],[data-freeze],[data-thaw],[data-eat],[data-bin],[data-sel]');
+  if (pend && /^tmp/.test(String(Object.values(pend.dataset)[0] || ''))) { toast('Synchronisation en cours…'); return; }
   const sl = e.target.closest('[data-sel]');
   if (sl) { const id = sl.dataset.sel; SEL.has(id) ? SEL.delete(id) : SEL.add(id); renderFrigo(); return; }
   const ed = e.target.closest('[data-edit]');
@@ -1891,6 +1689,7 @@ $('addCourse').onclick = () => {
 $('newCourse').onkeydown = e => { if (e.key === 'Enter') $('addCourse').click(); };
 $('courses').onclick = e => {
   const t = e.target.closest('[data-tog]'), d = e.target.closest('[data-del]');
+  if ((t && /^tmp/.test(t.dataset.tog)) || (d && /^tmp/.test(d.dataset.del))) { toast('Synchronisation en cours…'); return; }
   if (t) api('toggleCourse', { id: t.dataset.tog });
   if (d) api('removeCourse', { id: d.dataset.del });
 };
@@ -1914,8 +1713,9 @@ $('saveCfg').onclick = () => {
 /* ---------- Démarrage ---------- */
 render();
 if (!CFG.url || !CFG.pin) openCfg(); else api('list');
+if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
 window.addEventListener('error', e => { try { setSync({ ok: false, msg: 'Erreur dans la page : ' + String(e.message || '').slice(0, 80) }); } catch (x) {} });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && CFG.url && CFG.pin) api('list'); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && CFG.url && CFG.pin && Date.now() - (sync.at || 0) > 45000) api('list'); });
 </script>
 </body>
 </html>
