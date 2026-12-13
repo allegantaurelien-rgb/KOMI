@@ -48,6 +48,8 @@ section.on{display:block}
 .row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
 .acts{display:flex;gap:8px}
 .acts[hidden]{display:none}
+.dl{font-weight:600;opacity:.65}
+.dl.hot{color:#c0392b;opacity:1}
 .btn{border:1.5px solid var(--spruce);background:transparent;border-radius:999px;padding:7px 14px;font-weight:600;font-size:14px;cursor:pointer}
 .btn.fill{background:var(--spruce);color:#fff}
 .btn.ghost{border-color:var(--line);color:var(--muted)}
@@ -527,10 +529,32 @@ function renderSync() {
   el.className = 'sync ' + cls; el.dataset.act = act; el.innerHTML = html;
 }
 // Les appels partent l'un après l'autre : on peut enchaîner les scans sans perdre de produit
-let chain = Promise.resolve();
+let chain = Promise.resolve(), pending = 0, confirmed = state;
+// Affichage instantané : l'effet est appliqué tout de suite sur l'écran, le serveur confirme ensuite
+// (sa réponse remplace l'état ; en cas d'échec on revient à la dernière version confirmée).
+const same = (a, b) => String(a) === String(b);
+const OPTI = {
+  eat: (s, d) => { const n = Math.max(1, Math.floor(Number(d.n)) || 1); s.frigo = s.frigo.map(i => same(i.id, d.id) ? { ...i, quantite: (Number(i.quantite) || 1) - n } : i).filter(i => Number(i.quantite) > 0); },
+  removeMany: (s, d) => { const ids = new Set((d.ids || []).map(String)); s.frigo = s.frigo.filter(i => !ids.has(String(i.id))); },
+  toggleCourse: (s, d) => { s.courses = s.courses.map(c => same(c.id, d.id) ? { ...c, fait: !(c.fait === true || c.fait === 'TRUE') } : c); },
+  removeCourse: (s, d) => { s.courses = s.courses.filter(c => !same(c.id, d.id)); },
+  clearDone: s => { s.courses = s.courses.filter(c => !(c.fait === true || c.fait === 'TRUE')); },
+  addCourse: (s, d) => { s.courses = [...s.courses, { id: 'tmp' + Date.now(), article: d.article, quantite: d.quantite || 1, fait: false, date_ajout: isoPlus(0) }]; },
+  thaw: (s, d) => { s.frigo = s.frigo.map(i => same(i.id, d.id) ? { ...i, etat: 'decongele' } : i); },
+  updateFrigo: (s, d) => { s.frigo = s.frigo.map(i => same(i.id, d.id) ? { ...i, ...d, id: i.id } : i); },
+  addFrigo: (s, d) => { s.frigo = [...s.frigo, { etat: '', ...d, id: 'tmp' + Date.now(), date_ajout: isoPlus(0) }]; },
+};
+OPTI.bin = OPTI.eat;
 function api(action, data = {}) {
   if (LONG[action] || action === 'stats') return apiRaw(action, data);
-  const p = chain.then(() => apiRaw(action, data));
+  const opt = OPTI[action];
+  if (opt) { try { const s = { ...state }; opt(s, data); state = s; render(); } catch (e) { console.error('optimiste', action, e); } }
+  pending++;
+  const p = chain.then(() => apiRaw(action, data)).then(r => {
+    pending--;
+    if (r === null && opt && !pending) { state = confirmed; render(); }   // échec : on revient à ce que le serveur avait confirmé
+    return r;
+  }, e => { pending--; throw e; });
   chain = p.catch(() => {});
   return p;
 }
@@ -569,11 +593,11 @@ async function apiRaw(action, data) {
     return null;
   }
   if (!json.frigo) { setSync({ ok: true, at: Date.now() }); return json; }   // recettes, ticket, planning, bilan : ne remplacent pas le stock
-  state = { frigo: arr(json.frigo), courses: arr(json.courses), produits: arr(json.produits), planning: arr(json.planning) };
+  confirmed = { frigo: arr(json.frigo), courses: arr(json.courses), produits: arr(json.produits), planning: arr(json.planning) };
   WARN = Array.isArray(json.warnings) ? json.warnings.map(String) : [];
-  lsSet('frigo_state', JSON.stringify(state));
+  lsSet('frigo_state', JSON.stringify(confirmed));
   setSync({ ok: true, at: Date.now(), warn: WARN.length, ver: json.v === undefined ? 0 : json.v });
-  render();
+  if (pending <= 1) { state = confirmed; render(); }   // d'autres actions sont encore en route : la dernière réponse mettra l'écran à jour (pas de clignotement)
   if (sync.ver < WANT_V && !apiRaw.warned) { apiRaw.warned = 1; toast('Code.gs est ancien : republie-le (voir le LISEZMOI).'); }
   return json;
 }
@@ -814,7 +838,7 @@ function renderRecettes() {
   $('recettes').innerHTML = (REC.alerte ? `<p class="rec-alert">${esc(REC.alerte)}</p>` : '')
     + REC.recettes.map((x, k) => `<details class="rec" ${k === 0 ? 'open' : ''}>
         <summary><span class="rt">${esc(x.titre)}</span><span class="rm">${Number(x.temps_min) ? esc(x.temps_min) + ' min' : ''}</span></summary>
-        <p><b>Avec :</b> ${(x.utilise || []).map(u => esc(u)).join(', ')}</p>
+        <p><b>Avec :</b> ${(x.utilise || []).map(useChip).join(', ')}</p>
         ${(x.a_acheter || []).length ? `<p><b>À acheter :</b> ${x.a_acheter.map(u => esc(u)).join(', ')}</p>
           <button class="btn" data-buy="${k}">Ajouter à la liste de courses</button>` : ''}
         <ol>${(x.etapes || []).map(s => `<li>${esc(s)}</li>`).join('')}</ol>
@@ -1607,12 +1631,19 @@ $('planDays').onclick = e => {
   document.querySelectorAll('#planDays button').forEach(x => x.classList.toggle('on', x === b));
 };
 const dayTitle = iso => { const p = iso.split('-'); const s = new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); return s.charAt(0).toUpperCase() + s.slice(1); };
+// Nom + échéance du produit (la plus proche, hors congelé) : on voit que la recette colle aux dates
+function useChip(name) {
+  const ds = state.frigo.filter(i => i.nom === name && i.etat !== 'congele' && i.date_peremption).map(i => daysLeft(i.date_peremption)).filter(d => d !== null);
+  if (!ds.length) return esc(name);
+  const d = Math.min(...ds);
+  return `${esc(name)} <small class="dl ${d <= 2 ? 'hot' : ''}">${d < 0 ? 'périmé' : d === 0 ? "aujourd'hui" : 'J-' + d}</small>`;
+}
 function mealsHtml(list, saved) {
   const days = [...new Set(list.map(m => m.date))].sort();
   return days.map(d => `<div class="day"><h3>${esc(dayTitle(d))}</h3>${list.filter(m => m.date === d).sort((a, b) => a.moment.localeCompare(b.moment)).map(m => `
     <div class="meal"><div class="mt"><b>${m.moment === 'midi' ? 'Midi' : 'Soir'} · ${esc(m.titre)}</b>${saved ? `<button class="x" data-pdel="${esc(m.id)}" aria-label="Retirer ce repas">×</button>` : ''}</div>
       <small>${Number(m.temps_min) ? esc(m.temps_min) + ' min' : ''}</small>
-      ${(m.utilise || []).length ? `<p><b>Avec :</b> ${m.utilise.map(esc).join(', ')}</p>` : ''}
+      ${(m.utilise || []).length ? `<p><b>Avec :</b> ${m.utilise.map(useChip).join(', ')}</p>` : ''}
       ${(m.a_acheter || []).length ? `<p><b>À acheter :</b> ${m.a_acheter.map(esc).join(', ')}</p>` : ''}
       ${m.note ? `<p><small>${esc(m.note)}</small></p>` : ''}</div>`).join('')}</div>`).join('');
 }
@@ -1802,8 +1833,9 @@ $('frigo').onclick = e => {
     if (!it) return;
     const key = keyOf(it), pr = prodOf(key), need = Math.max(pr ? Number(pr.min_stock) || 0 : 0, 1);
     statsAt = 0;
+    const msg = stockOfKey(key) - 1 < need ? 'Ajouté à la liste de courses' : 'Bon appétit';   // calculé avant l'affichage instantané
     api('eat', { id: it.id, n: 1 });
-    toast(stockOfKey(key) - 1 < need ? 'Ajouté à la liste de courses' : 'Bon appétit');
+    toast(msg);
   }
   if (bin) {
     const it = state.frigo.find(i => String(i.id) === bin.dataset.bin);
