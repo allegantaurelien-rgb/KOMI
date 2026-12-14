@@ -1,8 +1,8 @@
 /* KOMI — service worker : l'app s'ouvre même sans réseau.
    Les appels vers l'API (Apps Script) et Open Food Facts ne sont JAMAIS mis en cache :
    les données du frigo viennent toujours du serveur (ou du dernier état mémorisé par la page). */
-const CACHE = 'komi-v1';
-const SHELL = ['./', 'index.html', 'style.css', 'manifest.json', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
+const CACHE = 'komi-v2';
+const SHELL = ['./', 'index.html', 'style.css', 'logo.png', 'manifest.json', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 const MAX_RUNTIME = 150;   // nombre maximum de fichiers externes gardés (polices, scripts, images produits)
 
 self.addEventListener('install', e => {

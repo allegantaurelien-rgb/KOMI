@@ -23,7 +23,7 @@
 
 <header>
   <button id="gear" aria-label="Réglages">⚙</button>
-  <h1 id="title">KOMI</h1>
+  <h1><img id="logo" src="logo.png" alt="KOMI" width="640" height="154" onerror="this.remove();document.getElementById('title').hidden=false"><span id="title" hidden>KOMI</span></h1>
   <p id="summary"></p>
   <button id="sync" class="sync" type="button"></button>
 </header>
@@ -154,6 +154,9 @@
     <button class="btn ghost" data-plus="14">+2 sem</button>
     <button class="btn ghost" data-plus="30">+1 mois</button>
   </div>
+  <label>Type de date</label>
+  <div class="seg" id="ddmSeg"><button type="button" data-ddm="" class="on">À consommer jusqu'au</button><button type="button" data-ddm="ddm">De préférence avant</button></div>
+  <p class="hint" style="margin-top:6px"><b>Jusqu'au</b> (DLC) : risque pour la santé après la date (viande, poisson, laitages frais). <b>De préférence avant</b> (DDM) : une date de qualité, souvent encore bon après (pâtes, conserves, biscuits). L'app s'en souvient pour ce produit.</p>
   <label>Où le ranger ?</label>
   <div class="seg" id="lieuSeg"><button type="button" data-lieu="" class="on">Frigo</button><button type="button" data-lieu="placard">Placard</button></div>
   <p class="hint" style="margin-top:6px">Placard : pain de mie, conserves, biscuits… tout ce qui ne va pas au frais. L'app s'en souvient pour ce produit.</p>
@@ -310,7 +313,7 @@ state.planning = Array.isArray(state.planning) ? state.planning : [];
 let draft = {};          // infos Open Food Facts du produit en cours d'ajout
 
 /* ---------- API ---------- */
-const WANT_V = 6;                                   // version de Code.gs attendue par cette page
+const WANT_V = 7;                                   // version de Code.gs attendue par cette page
 const LONG = { recipes: 1, receipt: 1, plan: 1 };   // appels longs (IA) : hors file d'attente
 let sync = { ok: null, at: 0, msg: '', warn: 0, ver: null }, WARN = [];
 function setSync(p) { Object.assign(sync, p); renderSync(); }
@@ -318,7 +321,8 @@ function renderSync() {
   const el = $('sync'); if (!el) return;
   const hh = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   let html = '', cls = '', act = '';
-  if (sync.ok === false) { html = `⚠ ${esc(sync.msg)}${sync.at ? ' · données de ' + hh(sync.at) : ''} · <u>Réessayer</u>`; cls = 'bad'; act = 'retry'; }
+  if (QUEUE.length) { html = `⏳ ${QUEUE.length} action${QUEUE.length > 1 ? 's' : ''} en attente d'envoi · <u>Envoyer</u>`; cls = 'warn'; act = 'flush'; }
+  else if (sync.ok === false) { html = `⚠ ${esc(sync.msg)}${sync.at ? ' · données de ' + hh(sync.at) : ''} · <u>Réessayer</u>`; cls = 'bad'; act = 'retry'; }
   else if (sync.ver !== null && sync.ver < WANT_V) { html = `⚠ Code.gs pas à jour (v${sync.ver}, la v${WANT_V} est attendue) · <u>Détails</u>`; cls = 'bad'; act = 'cfg'; }
   else if (sync.warn) { html = `⚠ ${sync.warn} ligne${sync.warn > 1 ? 's' : ''} du Sheet à vérifier · <u>Voir</u>`; cls = 'warn'; act = 'cfg'; }
   else if (sync.at) { html = `✓ Synchronisé à ${hh(sync.at)}`; cls = 'ok'; }
@@ -341,13 +345,73 @@ const OPTI = {
   addFrigo: (s, d) => { s.frigo = [...s.frigo, { etat: '', ...d, id: 'tmp' + Date.now(), date_ajout: isoPlus(0) }]; },
 };
 OPTI.bin = OPTI.eat;
+// Actions instantanées à l'écran, même sans réseau (open / freeze / import de ticket / courses du planning)
+const splitLine = (s, id, n, patch) => {
+  const it = s.frigo.find(i => same(i.id, id)); if (!it) return;
+  const q = Number(it.quantite) || 1; n = Math.max(1, Math.min(q, Math.floor(Number(n)) || q));
+  if (n >= q) s.frigo = s.frigo.map(i => i === it ? { ...i, ...patch } : i);
+  else s.frigo = s.frigo.map(i => i === it ? { ...i, quantite: q - n } : i).concat([{ ...it, ...patch, quantite: n, id: 'tmp' + Date.now() + Math.random().toString(36).slice(2, 6) }]);
+};
+OPTI.open = (s, d) => {
+  const it = s.frigo.find(i => same(i.id, d.id)); if (!it) return;
+  const limit = isoPlus(Math.max(0, Number(d.jours) || 0)), old = it.date_peremption || '';
+  splitLine(s, d.id, d.n, { etat: 'ouvert', date_ouverture: isoPlus(0), date_peremption: old && old < limit ? old : limit, ddm: '' });
+};
+OPTI.freeze = (s, d) => splitLine(s, d.id, d.n, { etat: 'congele', date_peremption: d.date_peremption, lieu: '' });
+OPTI.addMany = (s, d) => {
+  s.frigo = [...s.frigo, ...(d.items || []).map(it => ({ etat: it.surgele ? 'congele' : '', nom: it.nom, marque: '', code_barres: '', quantite: it.quantite, date_peremption: it.date_peremption || '',
+    prix: it.prix, lieu: it.surgele ? '' : (it.lieu || ''), ddm: it.surgele ? '' : (it.ddm || ''), id: 'tmp' + Date.now() + Math.random().toString(36).slice(2, 6), date_ajout: isoPlus(0) }))];
+};
+OPTI.addCourses = (s, d) => {
+  s.courses = [...s.courses, ...(d.articles || []).map(a => ({ id: 'tmp' + Date.now() + Math.random().toString(36).slice(2, 6), article: a.article, quantite: a.quantite || 1, fait: false, date_ajout: isoPlus(0) }))];
+};
+
+/* ---------- File d'attente hors ligne ---------- */
+// Sans réseau, l'action reste visible à l'écran, est gardée sur le téléphone, puis envoyée dans l'ordre au retour du réseau.
+const QUEUE_OK = { addFrigo: 1, addMany: 1, updateFrigo: 1, eat: 1, bin: 1, removeMany: 1, open: 1, freeze: 1, thaw: 1, setProduit: 1, addCourse: 1, addCourses: 1, toggleCourse: 1, removeCourse: 1, clearDone: 1 };
+let QUEUE = [];
+try { const q0 = JSON.parse(lsGet('frigo_queue', '[]')); if (Array.isArray(q0)) QUEUE = q0.filter(q => q && QUEUE_OK[q.action]); } catch (e) {}
+const saveQueue = () => lsSet('frigo_queue', JSON.stringify(QUEUE));
+function enqueue(action, data) {
+  if (QUEUE.length >= 200) { toast('Trop d\'actions en attente : reconnecte-toi pour les envoyer.'); return; }
+  QUEUE.push({ action, data, t: Date.now() }); saveQueue(); renderSync();
+}
+// Au rechargement de l'app, on réaffiche à l'écran les actions pas encore envoyées
+function applyQueue(s) { QUEUE.forEach(q => { const f = OPTI[q.action]; if (f) { try { f(s, q.data); } catch (e) {} } }); return s; }
+let flushing = false;
+function flushQueue() {
+  if (flushing || !QUEUE.length) return Promise.resolve(null);
+  flushing = true;
+  chain = chain.then(async () => {
+    let failed = 0;
+    while (QUEUE.length) {
+      const q = QUEUE[0];
+      const r = await apiRaw(q.action, q.data, true);
+      if (r) { QUEUE.shift(); saveQueue(); renderSync(); continue; }
+      if (apiRaw.netFail || apiRaw.authFail) break;          // toujours hors ligne, ou code à ressaisir : on garde tout
+      QUEUE.shift(); saveQueue(); failed++;                  // refusée par le serveur (produit déjà supprimé…) : on abandonne celle-là
+    }
+    flushing = false; renderSync();
+    if (!QUEUE.length) {
+      await apiRaw('list');
+      toast(failed ? `${failed} action${failed > 1 ? 's' : ''} refusée${failed > 1 ? 's' : ''} par le serveur (déjà modifiée${failed > 1 ? 's' : ''} ailleurs ?)` : 'Synchronisé');
+    }
+  }).catch(() => { flushing = false; });
+  return chain;
+}
 function api(action, data = {}) {
   if (LONG[action] || action === 'stats') return apiRaw(action, data);
+  if (action === 'list' && QUEUE.length) return flushQueue();        // d'abord envoyer ce qui attend, ensuite relire
   const opt = OPTI[action];
   if (opt) { try { const s = { ...state }; opt(s, data); state = s; render(); } catch (e) { console.error('optimiste', action, e); } }
+  if (QUEUE.length && QUEUE_OK[action]) { enqueue(action, data); return Promise.resolve({ queued: true }); }   // on garde l'ordre des actions
   pending++;
   const p = chain.then(() => apiRaw(action, data)).then(r => {
     pending--;
+    if (r === null && apiRaw.netFail && QUEUE_OK[action]) {
+      enqueue(action, data); toast('Hors ligne : enregistré, envoyé dès que le réseau revient');
+      return { queued: true };
+    }
     if (r === null && opt && !pending) { state = confirmed; render(); }   // échec : on revient à ce que le serveur avait confirmé
     return r;
   }, e => { pending--; throw e; });
@@ -358,8 +422,10 @@ function failApi(action, short, long) {
   setSync({ ok: false, msg: short });
   if (action !== 'list') toast(long || short);
 }
-async function apiRaw(action, data) {
-  if (!CFG.url || !CFG.pin) { openCfg(); return null; }
+async function apiRaw(action, data, quiet) {
+  apiRaw.netFail = false; apiRaw.authFail = false;      // netFail : pas de réseau (on réessaiera) ; authFail : code refusé
+  if (!CFG.url || !CFG.pin) { apiRaw.authFail = true; openCfg(); return null; }
+  if (!navigator.onLine && (QUEUE_OK[action] || quiet)) { apiRaw.netFail = true; return null; }
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), LONG[action] ? 120000 : 30000);
   let res, txt;
@@ -369,13 +435,19 @@ async function apiRaw(action, data) {
     txt = await res.text();
   } catch (e) {
     if (e && e.name === 'AbortError') failApi(action, "L'API met trop de temps à répondre", "L'API met trop de temps à répondre : réessaie dans un instant.");
-    else failApi(action, "Pas de connexion à l'API", "Pas de connexion à l'API. Vérifie ta connexion et l'URL en /exec.");
+    else {
+      apiRaw.netFail = true;
+      if (QUEUE_OK[action] || quiet) setSync({ ok: false, msg: 'Hors ligne' });
+      else failApi(action, "Pas de connexion à l'API", "Pas de connexion à l'API. Vérifie ta connexion et l'URL en /exec.");
+    }
     return null;
   } finally { clearTimeout(timer); }
   let json;
   try { json = JSON.parse(txt); }
   catch (e) {
     const login = /<html|accounts\.google|sign in|se connecter/i.test(String(txt).slice(0, 800));
+    apiRaw.netFail = true;                                  // réponse inutilisable : on garde l'action et on réessaiera
+    if (QUEUE_OK[action] || quiet) { setSync({ ok: false, msg: login ? "Google bloque l'accès à l'API" : `Réponse illisible de l'API (HTTP ${res.status})` }); return null; }
     failApi(action, login ? 'Google bloque l\'accès à l\'API' : `Réponse illisible de l'API (HTTP ${res.status})`,
       login ? "Google bloque l'accès : le déploiement doit être sur « Tout le monde », puis publie une nouvelle version."
         : "L'API ne répond pas correctement : publie une nouvelle version du déploiement.");
@@ -383,9 +455,10 @@ async function apiRaw(action, data) {
   }
   if (json.error) {
     apiRaw.lastError = json.error;
-    toast(json.error);
+    if (!quiet) toast(json.error);
+    if (/^Code incorrect|^Trop d'essais/.test(json.error)) apiRaw.authFail = true;
     if (json.error === 'Code incorrect') { setSync({ ok: false, msg: 'Code secret incorrect' }); openCfg(); }
-    else if (action !== 'list' && !LONG[action] && action !== 'stats') api('list');   // l'écran se remet à jour (ex. produit déjà supprimé)
+    else if (!quiet && !QUEUE.length && action !== 'list' && !LONG[action] && action !== 'stats') api('list');   // l'écran se remet à jour (ex. produit déjà supprimé)
     return null;
   }
   if (!json.frigo) { setSync({ ok: true, at: Date.now() }); return json; }   // recettes, ticket, planning, bilan : ne remplacent pas le stock
@@ -393,7 +466,7 @@ async function apiRaw(action, data) {
   WARN = Array.isArray(json.warnings) ? json.warnings.map(String) : [];
   lsSet('frigo_state', JSON.stringify(confirmed));
   setSync({ ok: true, at: Date.now(), warn: WARN.length, ver: json.v === undefined ? 0 : json.v });
-  if (pending <= 1) { state = confirmed; render(); }   // d'autres actions sont encore en route : la dernière réponse mettra l'écran à jour (pas de clignotement)
+  if (pending <= 1 && !QUEUE.length) { state = confirmed; render(); }   // d'autres actions sont encore en route : la dernière réponse mettra l'écran à jour (pas de clignotement)
   if (sync.ver < WANT_V && !apiRaw.warned) { apiRaw.warned = 1; toast('Code.gs est ancien : republie-le (voir le LISEZMOI).'); }
   return json;
 }
@@ -455,6 +528,7 @@ function stateLabel(i) {
     const o = fmtDate(i.date_ouverture).slice(0, 5);
     return `Ouvert${o ? ' le ' + esc(o) : ''}${dt ? ' · <b>' + esc(dt) + '</b>' : ''} · ${esc(whenLabel(i.d))}`;
   }
+  if (i.ddm === 'ddm' && i.d !== null && dt) return `Meilleur avant <b>${esc(dt)}</b> · ${i.d < 0 ? 'dépassée de ' + (-i.d) + ' j, à goûter avant de jeter' : i.d === 0 ? "aujourd'hui" : i.d === 1 ? 'demain' : 'dans ' + i.d + ' jours'}`;
   return dt ? `<b>${esc(dt)}</b> · ${esc(whenLabel(i.d))}` : esc(whenLabel(i.d));
 }
 // Un même produit (même code-barres, sinon même nom) forme un groupe : ses lignes restent côte à côte, triées par date
@@ -484,7 +558,7 @@ function renderFrigo() {
   const nFrozen = all.filter(i => i.etat === 'congele').length, nPantry = all.filter(isPantry).length;
   if (!nFrozen && filtre === 'congele') filtre = 'all';
   if (!nPantry && filtre === 'placard') filtre = 'all';
-  const urgent = all.filter(i => i.d !== null && i.d <= 3).length;
+  const urgent = all.filter(i => i.ddm !== 'ddm' && i.d !== null && i.d <= 3).length;
   if (TAB === 'frigo') $('summary').innerHTML = !all.length ? "Rien en stock pour l'instant"
     : urgent ? `<b>${urgent} produit${urgent > 1 ? 's' : ''} à consommer sous 3 jours</b>`
     : `${all.length} produit${all.length > 1 ? 's' : ''}${nPantry ? ', dont ' + nPantry + ' au placard' : ''}${nFrozen ? (nPantry ? ' et ' : ', dont ') + nFrozen + ' au congélateur' : ''}, rien d'urgent`;
@@ -516,7 +590,9 @@ function renderFrigo() {
   let broken = 0;
   $('frigo').innerHTML = items.map((i, n) => {
     try {
-      const tone = i.d !== null && i.d <= 1 ? 'urgent' : i.d !== null && i.d <= 3 ? 'soon' : '';
+      const isDdm = i.ddm === 'ddm' && !i.etat;       // date de qualité : jamais en rouge, simple rappel « à goûter »
+      const tone = isDdm ? (i.d !== null && i.d < 0 ? 'ddm' : i.d !== null && i.d <= 3 ? 'soon' : '')
+        : i.d !== null && i.d <= 1 ? 'urgent' : i.d !== null && i.d <= 3 ? 'soon' : '';
       const span = i.etat === 'congele' ? 90 : 14;
       const pct = i.d === null ? 100 : Math.max(4, Math.min(100, (i.d / span) * 100));
       const kind = i.etat === 'congele' ? 'frozen' : i.etat === 'decongele' ? 'thawed' : i.etat === 'ouvert' ? 'opened' : '';
@@ -530,7 +606,7 @@ function renderFrigo() {
         <div class="top" ${selMode ? `data-sel="${id}" role="checkbox" aria-checked="${picked}"` : `data-edit="${id}" role="button"`} tabindex="0" aria-label="${selMode ? 'Sélectionner' : 'Modifier'} ${esc(i.nom)}">
           ${selMode ? `<input type="checkbox" class="pick" tabindex="-1" ${picked ? 'checked' : ''} aria-hidden="true">` : ''}
           ${i.image ? `<img src="${esc(i.image)}" alt="" loading="lazy">` : '<div class="ph"></div>'}
-          <div><div class="name">${esc(i.nom)}</div><div class="meta">${esc(i.marque)}${i.nutriscore ? ' · Nutri-Score ' + esc(String(i.nutriscore).toUpperCase()) : ''}${isPantry(i) && (filtre !== 'placard' || qn) ? ' · Placard' : ''}${i.etat === 'congele' && qn ? ' · Congélateur' : ''}</div></div>
+          <div><div class="name">${esc(i.nom)}</div><div class="meta">${[esc(i.marque), i.nutriscore ? 'Nutri-Score ' + esc(String(i.nutriscore).toUpperCase()) : '', isDdm ? 'DDM' : '', isPantry(i) && (filtre !== 'placard' || qn) ? 'Placard' : '', i.etat === 'congele' && qn ? 'Congélateur' : ''].filter(Boolean).join(' · ')}</div></div>
           <div class="qty">×${esc(i.quantite)}</div>
         </div>
         <div class="bar"><i style="width:${i.d === null ? 0 : pct}%"></i></div>
@@ -887,10 +963,14 @@ async function searchOFF() {
 }
 
 /* ---------- Ajout / modification d'un produit ---------- */
-let editId = null, editMin0 = '', lieu = '';     // null = ajout, sinon id du produit modifié
+let editId = null, editMin0 = '', lieu = '', ddm = '';     // null = ajout, sinon id du produit modifié
 function setLieu(v) {
   lieu = v === 'placard' ? 'placard' : '';
   document.querySelectorAll('#lieuSeg button').forEach(b => b.classList.toggle('on', b.dataset.lieu === lieu));
+}
+function setDdm(v) {
+  ddm = v === 'ddm' ? 'ddm' : '';
+  document.querySelectorAll('#ddmSeg button').forEach(b => b.classList.toggle('on', b.dataset.ddm === ddm));
 }
 // Nouveau produit : on propose le lieu habituel (mémorisé, ou celui d'une ligne déjà en stock)
 function suggestLieu() {
@@ -899,9 +979,10 @@ function suggestLieu() {
   if (!key) return;
   const p = prodOf(key), inStock = state.frigo.find(i => keyOf(i) === key && i.etat !== 'congele');
   setLieu(p && p.lieu !== undefined && p.lieu !== '' ? p.lieu : (inStock ? inStock.lieu : lieu));
+  setDdm(p && p.ddm === 'ddm' ? 'ddm' : (inStock && inStock.ddm ? inStock.ddm : ddm));
 }
 function resetForm() {
-  editId = null; draft = {}; SUGG = []; lastLookup = ''; setLieu('');
+  editId = null; draft = {}; SUGG = []; lastLookup = ''; setLieu(''); setDdm('');
   ['code', 'nom', 'marque', 'dlc', 'search', 'prix', 'minStock'].forEach(i => $(i).value = '');
   $('qte').value = 1; $('found').innerHTML = ''; $('sugg').hidden = true; $('prodBox').hidden = true;
   $('ficheOut').innerHTML = ''; $('ficheBox').hidden = true;
@@ -928,6 +1009,7 @@ function openEdit(id) {
   $('qte').value = it.quantite || 1;
   $('dlc').value = it.date_peremption || '';
   setLieu(it.lieu || '');
+  setDdm(it.ddm || '');
   $('prix').value = it.prix || '';
   const pr = prodOf(keyOf(it));
   $('minStock').value = pr && pr.min_stock ? pr.min_stock : '';
@@ -944,7 +1026,7 @@ async function saveAdd(next) {
   const payload = {
     nom, marque: $('marque').value.trim(), quantite: $('qte').value, date_peremption: $('dlc').value,
     code_barres: $('code').value.trim(), image: draft.image || '', nutriscore: draft.nutriscore || '',
-    prix: $('prix').value, lieu,
+    prix: $('prix').value, lieu, ddm,
   };
   remember({ code: payload.code_barres, nom, marque: payload.marque, image: payload.image, nutriscore: payload.nutriscore });
   const camWasOn = scanning;                      // pour « en saisir un autre » : on ne rouvre la caméra que si elle servait
@@ -1187,7 +1269,7 @@ async function setRepair() {
     : '<p class="hint">✓ Rien à réparer.</p>';
 }
 $('gear').onclick = openSet;
-$('sync').onclick = () => { const a = $('sync').dataset.act; if (a === 'retry') api('list'); else if (a === 'cfg') openSet(); };
+$('sync').onclick = () => { const a = $('sync').dataset.act; if (a === 'retry') api('list'); else if (a === 'flush') flushQueue(); else if (a === 'cfg') openSet(); };
 $('setCheck').onclick = setCheck;
 $('setRepair').onclick = setRepair;
 $('setPin').onclick = () => { $('dlgSet').close(); openCfg(); };
@@ -1401,13 +1483,14 @@ $('impAdd').onclick = async () => {
   const items = IMP.articles.filter(a => a.keep && String(a.nom).trim())
     
     .map(a => ({ nom: String(a.nom).trim(), quantite: Number(a.quantite) || 1, date_peremption: a.date_peremption || '', prix: a.prix === '' ? '' : Number(a.prix) || '', surgele: a.rayon === 'surgele',
-      lieu: ['sec', 'boisson', 'boulangerie'].includes(a.rayon) ? 'placard' : '' }));
+      lieu: ['sec', 'boisson', 'boulangerie'].includes(a.rayon) ? 'placard' : '', ddm: ['sec', 'boisson'].includes(a.rayon) ? 'ddm' : '' }));
   if (!items.length) return;
   $('impAdd').disabled = true;
   const r = await api('addMany', { items });
   $('impAdd').disabled = false;
   if (!r) return;
   $('dlgImp').close();
+  if (r.queued) return;
   const x = r.extra || {};
   toast(`${(x.ajoutes || 0) + (x.fusionnes || 0)} produit${(x.ajoutes || 0) + (x.fusionnes || 0) > 1 ? 's' : ''} ajouté${(x.ajoutes || 0) + (x.fusionnes || 0) > 1 ? 's' : ''} au stock`);
 };
@@ -1566,6 +1649,8 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === 's-' + TAB));
   $('fab').classList.toggle('on', TAB === 'frigo');
   $('title').textContent = { frigo: 'KOMI', courses: 'Courses', recettes: 'Repas', saison: 'De saison', bilan: 'Bilan' }[TAB];
+  const logo = $('logo'); if (logo) logo.hidden = TAB !== 'frigo';          // le logo remplace le mot « KOMI » sur l'écran Stock
+  $('title').hidden = TAB === 'frigo' && !!logo;
   if (TAB === 'recettes') {
     $('summary').textContent = repView === 'idees' ? 'Pour finir ce qui périme en premier' : 'Organise la semaine, les courses suivent';
     renderRecettes(); renderPlanning();
@@ -1586,6 +1671,7 @@ $('code').oninput = e => {
   else if (v.length < 8) lastLookup = '';
 };
 $('code').onchange = e => lookupOnce(e.target.value);
+$('ddmSeg').onclick = e => { const b = e.target.closest('[data-ddm]'); if (b) setDdm(b.dataset.ddm); };
 $('lieuSeg').onclick = e => { const b = e.target.closest('[data-lieu]'); if (b) setLieu(b.dataset.lieu); };
 $('nom').addEventListener('change', suggestLieu);
 $('code').addEventListener('change', suggestLieu);
@@ -1608,7 +1694,7 @@ $('frigo').onkeydown = e => {
 };
 $('frigo').onclick = e => {
   const pend = e.target.closest('[data-edit],[data-open],[data-freeze],[data-thaw],[data-eat],[data-bin],[data-sel]');
-  if (pend && /^tmp/.test(String(Object.values(pend.dataset)[0] || ''))) { toast('Synchronisation en cours…'); return; }
+  if (pend && /^tmp/.test(String(Object.values(pend.dataset)[0] || ''))) { toast(QUEUE.length ? 'Hors ligne : disponible après l\'envoi' : 'Synchronisation en cours…'); return; }
   const sl = e.target.closest('[data-sel]');
   if (sl) { const id = sl.dataset.sel; SEL.has(id) ? SEL.delete(id) : SEL.add(id); renderFrigo(); return; }
   const ed = e.target.closest('[data-edit]');
@@ -1689,7 +1775,7 @@ $('addCourse').onclick = () => {
 $('newCourse').onkeydown = e => { if (e.key === 'Enter') $('addCourse').click(); };
 $('courses').onclick = e => {
   const t = e.target.closest('[data-tog]'), d = e.target.closest('[data-del]');
-  if ((t && /^tmp/.test(t.dataset.tog)) || (d && /^tmp/.test(d.dataset.del))) { toast('Synchronisation en cours…'); return; }
+  if ((t && /^tmp/.test(t.dataset.tog)) || (d && /^tmp/.test(d.dataset.del))) { toast(QUEUE.length ? 'Hors ligne : disponible après l\'envoi' : 'Synchronisation en cours…'); return; }
   if (t) api('toggleCourse', { id: t.dataset.tog });
   if (d) api('removeCourse', { id: d.dataset.del });
 };
@@ -1711,11 +1797,14 @@ $('saveCfg').onclick = () => {
 };
 
 /* ---------- Démarrage ---------- */
-render();
-if (!CFG.url || !CFG.pin) openCfg(); else api('list');
+if (QUEUE.length) state = applyQueue({ ...state });
+render(); renderSync();
+if (!CFG.url || !CFG.pin) openCfg(); else if (QUEUE.length) flushQueue(); else api('list');
+window.addEventListener('online', () => { if (QUEUE.length) flushQueue(); else if (CFG.url && CFG.pin) api('list'); });
+setInterval(() => { if (QUEUE.length && navigator.onLine && !document.hidden) flushQueue(); }, 20000);
 if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
 window.addEventListener('error', e => { try { setSync({ ok: false, msg: 'Erreur dans la page : ' + String(e.message || '').slice(0, 80) }); } catch (x) {} });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && CFG.url && CFG.pin && Date.now() - (sync.at || 0) > 45000) api('list'); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && CFG.url && CFG.pin && (QUEUE.length || Date.now() - (sync.at || 0) > 45000)) api('list'); });
 </script>
 </body>
 </html>
