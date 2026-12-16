@@ -3,8 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1F4D43" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0D1614" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#1F4D43">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.json">
@@ -17,6 +16,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.5/dist/iife/reader/index.js" defer></script>
+<script>try { var t = localStorage.getItem('frigo_theme'); document.documentElement.dataset.theme = t === 'dark' || t === 'auto' ? t : 'light'; } catch (e) { document.documentElement.dataset.theme = 'light'; }</script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -29,6 +29,7 @@
 </header>
 
 <section id="s-frigo" class="on">
+  <div class="viewseg" id="viewSeg" hidden><button type="button" data-v="list">Liste</button><button type="button" data-v="cal">Calendrier</button></div>
   <div class="toolrow" id="toolRow" hidden>
     <div class="search" id="searchBox">
       <input type="text" inputmode="search" id="q" placeholder="Rechercher un produit…" autocomplete="off" autocapitalize="off" enterkeyhint="search" aria-label="Rechercher dans le stock">
@@ -37,6 +38,7 @@
     <button type="button" class="btn ghost" id="selToggle">Sélectionner</button>
   </div>
   <div class="seg" id="seg" hidden></div>
+  <div id="cal" hidden></div>
   <div id="frigo"></div>
 </section>
 
@@ -264,6 +266,9 @@
 <dialog id="dlgSet">
   <h2>Réglages</h2>
   <div class="found note" id="setStatus"></div>
+  <label>Apparence</label>
+  <div class="seg" id="themeSeg"><button type="button" data-th="light">Clair</button><button type="button" data-th="dark">Sombre</button><button type="button" data-th="auto">Auto</button></div>
+  <p class="hint">« Auto » suit le réglage de ton téléphone.</p>
   <div class="menu">
     <button class="btn" id="setCheck">Vérifier mes données</button>
     <button class="btn" id="setRepair">Réparer les données automatiquement</button>
@@ -549,6 +554,51 @@ function renderSelBar() {
   $('selAll').textContent = VIS.length && VIS.every(id => SEL.has(id)) ? 'Aucun' : 'Tout';
 }
 function setSelMode(on) { selMode = on; SEL = new Set(); renderFrigo(); }
+/* ---------- Vue calendrier (dans l'écran Stock) ---------- */
+// Un point de couleur par type de date sous chaque jour ; toucher un jour affiche ses produits (mêmes cartes que la liste).
+// Les produits congelés n'y figurent pas : leur date n'est que conseillée.
+let VIEW = lsGet('frigo_view', 'list') === 'cal' ? 'cal' : 'list';
+let CAL = null;
+const pad2 = n => String(n).padStart(2, '0');
+const isoOf = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+function calInit() { const t = new Date(); CAL = { y: t.getFullYear(), m: t.getMonth(), sel: isoOf(t) }; }
+const calTone = i => i.ddm === 'ddm' && !i.etat ? 'ddm' : i.d !== null && i.d <= 1 ? 'urgent' : i.d !== null && i.d <= 3 ? 'soon' : 'fresh';
+const calLive = all => all.filter(i => i.etat !== 'congele' && i.date_peremption && i.d !== null);
+function calItems(all) {
+  if (!CAL) calInit();
+  if (!CAL.sel) return [];
+  const live = calLive(all);
+  return CAL.sel === 'late' ? live.filter(i => i.d < 0) : live.filter(i => i.date_peremption === CAL.sel);
+}
+function calHtml(all, n) {
+  if (!CAL) calInit();
+  const today = isoPlus(0), live = calLive(all), byDay = {}, cnt = {}, meals = {};
+  live.forEach(i => { (byDay[i.date_peremption] = byDay[i.date_peremption] || {})[calTone(i)] = 1; cnt[i.date_peremption] = (cnt[i.date_peremption] || 0) + 1; });
+  state.planning.forEach(p => { if (p.date) meals[p.date] = 1; });
+  const late = live.filter(i => i.d < 0).length;
+  const off = (new Date(CAL.y, CAL.m, 1).getDay() + 6) % 7;                         // semaine commençant le lundi
+  const rows = Math.ceil((off + new Date(CAL.y, CAL.m + 1, 0).getDate()) / 7);
+  let cells = ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(w => `<div class="calwd" aria-hidden="true">${w}</div>`).join('');
+  for (let k = 0; k < rows * 7; k++) {
+    const dt = new Date(CAL.y, CAL.m, 1 - off + k), iso = isoOf(dt), t = byDay[iso] || {};
+    const dots = ['urgent', 'soon', 'ddm', 'fresh'].filter(x => t[x]).map(x => `<i class="d ${x}"></i>`).join('') + (meals[iso] ? '<i class="d mealdot"></i>' : '');
+    const lab = dt.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) + (cnt[iso] ? `, ${cnt[iso]} produit${cnt[iso] > 1 ? 's' : ''}` : '') + (meals[iso] ? ', repas prévu' : '');
+    cells += `<button type="button" class="calday${dt.getMonth() !== CAL.m ? ' out' : ''}${iso === today ? ' today' : ''}${iso === CAL.sel ? ' sel' : ''}" data-day="${iso}" aria-label="${esc(lab)}"><span>${dt.getDate()}</span><b>${dots}</b></button>`;
+  }
+  const title = new Date(CAL.y, CAL.m, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+  const now = new Date(), here = CAL.y === now.getFullYear() && CAL.m === now.getMonth();
+  let head = '';
+  if (CAL.sel === 'late') head = 'Déjà dépassés';
+  else if (CAL.sel) { const [y, m, d] = CAL.sel.split('-').map(Number); head = new Date(y, m - 1, d).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); }
+  const meal = CAL.sel && CAL.sel !== 'late' ? state.planning.filter(p => p.date === CAL.sel).map(p => `<div class="calmeal"><b>${p.moment === 'midi' ? 'Midi' : 'Soir'}</b> · ${esc(p.titre)}</div>`).join('') : '';
+  return `<div class="calhead"><button type="button" data-nav="-1" aria-label="Mois précédent">‹</button>
+      <div class="caltitle">${esc(title)}${here ? '' : ' <button type="button" class="calnow" data-today>Aujourd\'hui</button>'}</div>
+      <button type="button" data-nav="1" aria-label="Mois suivant">›</button></div>
+    <div class="calgrid">${cells}</div>
+    <div class="callegend"><span><i class="d urgent"></i>≤ 1 j</span><span><i class="d soon"></i>≤ 3 j</span><span><i class="d fresh"></i>plus tard</span><span><i class="d ddm"></i>DDM</span><span><i class="d mealdot"></i>repas</span>${late ? `<button type="button" class="calchip${CAL.sel === 'late' ? ' on' : ''}" data-day="late">⚠ ${late} déjà dépassé${late > 1 ? 's' : ''}</button>` : ''}</div>
+    <div class="calpanel">${CAL.sel ? `<div class="calday-head">${esc(head.charAt(0).toUpperCase() + head.slice(1))} <small>${n ? n + ' produit' + (n > 1 ? 's' : '') : 'rien à consommer'}</small></div>` : ''}${meal}</div>`;
+}
+
 let Q = '', selMode = false, SEL = new Set(), VIS = [];
 function renderFrigo() {
   const all = state.frigo.map(i => ({ ...i, etat: i.etat || '', d: daysLeft(i.date_peremption) }));
@@ -565,18 +615,26 @@ function renderFrigo() {
 
   // Le filtre n'apparaît que si le congélateur est utilisé
   const qn = norm(Q).trim();
-  $('toolRow').hidden = !all.length; $('qClear').hidden = !Q;
-  $('seg').hidden = (!nFrozen && !nPantry) || !!qn;
+  const cal = VIEW === 'cal' && all.length > 0;
+  $('viewSeg').hidden = !all.length;
+  $('viewSeg').querySelectorAll('button').forEach(b => { const on = b.dataset.v === (cal ? 'cal' : 'list'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  $('cal').hidden = !cal;
+  $('toolRow').hidden = !all.length || cal; $('qClear').hidden = !Q;
+  $('seg').hidden = (!nFrozen && !nPantry) || !!qn || cal;
   $('seg').innerHTML = [['all', 'Tout', all.length], ['frais', 'Frigo', all.length - nFrozen - nPantry], ...(nPantry ? [['placard', 'Placard', nPantry]] : []), ['congele', 'Congélateur', nFrozen]]
     .filter(x => x[0] !== 'congele' || nFrozen).map(([k, t, n]) => `<button data-f="${k}" class="${filtre === k ? 'on' : ''}">${t} (${n})</button>`).join('');
 
-  const items = qn ? all.filter(i => qn.split(/\s+/).every(w => norm(i.nom + ' ' + i.marque).includes(w)))
+  const items = cal ? calItems(all) : qn ? all.filter(i => qn.split(/\s+/).every(w => norm(i.nom + ' ' + i.marque).includes(w)))
     : all.filter(i => filtre === 'all' || (filtre === 'congele' && i.etat === 'congele') || (filtre === 'placard' && isPantry(i)) || (filtre === 'frais' && i.etat !== 'congele' && !isPantry(i)));
   VIS = items.map(i => String(i.id));
   const live = new Set(all.map(i => String(i.id)));
   SEL.forEach(id => { if (!live.has(id)) SEL.delete(id); });
-  if (!all.length) selMode = false;
+  if (!all.length || cal) selMode = false;
   renderSelBar();
+  if (cal) {
+    $('cal').innerHTML = calHtml(all, items.length);
+    if (!items.length) { $('frigo').innerHTML = `<div class="empty small">${CAL.sel ? "Rien n'expire ce jour-là." : 'Touche un jour pour voir ses produits.'}</div>`; return; }
+  }
   if (!items.length && qn) {
     $('frigo').innerHTML = `<div class="empty">Aucun produit « ${esc(Q.trim())} » en stock.<br><button class="btn" id="qToCourses" style="margin-top:10px">+ Ajouter « ${esc(Q.trim())} » aux courses</button></div>`;
     return;
@@ -1244,12 +1302,22 @@ $('actOk').onclick = () => {
 };
 
 /* ---------- Réglages et vérification des données ---------- */
+function markTheme() {
+  const t = document.documentElement.dataset.theme || 'light';
+  document.querySelectorAll('#themeSeg button').forEach(b => b.classList.toggle('on', b.dataset.th === t));
+}
+function applyTheme(t) {
+  t = t === 'dark' || t === 'auto' ? t : 'light';
+  document.documentElement.dataset.theme = t; lsSet('frigo_theme', t); markTheme();
+}
+$('themeSeg').onclick = e => { const b = e.target.closest('[data-th]'); if (b) applyTheme(b.dataset.th); };
 function openSet() {
   const hh = t => new Date(t).toLocaleString('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
   $('setStatus').innerHTML = sync.ok === false ? `<b>⚠ ${esc(sync.msg)}</b><br>Dernières données du téléphone${sync.at ? ' : ' + esc(hh(sync.at)) : ''}.`
     : `<b>${sync.at ? '✓ Connecté' : 'Pas encore synchronisé'}</b>${sync.at ? ' · ' + esc(hh(sync.at)) : ''}<br>Back-end : version ${sync.ver === null ? '?' : sync.ver} (attendue : ${WANT_V}).`
       + (sync.ver !== null && sync.ver < WANT_V ? '<br>⚠ Republie <code>Code.gs</code> : Déployer > Gérer les déploiements > Modifier > Nouvelle version.' : '');
   $('setOut').innerHTML = '';
+  markTheme();
   $('dlgSet').showModal();
 }
 async function setCheck() {
@@ -1691,6 +1759,20 @@ $('frigo').onkeydown = e => {
   if (ed && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openEdit(ed.dataset.edit); }
   const sl = e.target.closest('.top[data-sel]');
   if (sl && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); sl.click(); }
+};
+$('viewSeg').onclick = e => {
+  const b = e.target.closest('[data-v]'); if (!b || b.dataset.v === VIEW) return;
+  VIEW = b.dataset.v; lsSet('frigo_view', VIEW);
+  if (VIEW === 'cal') { selMode = false; SEL = new Set(); calInit(); }
+  renderFrigo(); window.scrollTo({ top: 0 });
+};
+$('cal').onclick = e => {
+  const nav = e.target.closest('[data-nav]'), day = e.target.closest('[data-day]'), td = e.target.closest('[data-today]');
+  if (nav) { const d = new Date(CAL.y, CAL.m + Number(nav.dataset.nav), 1); CAL = { y: d.getFullYear(), m: d.getMonth(), sel: null }; }
+  else if (td) calInit();
+  else if (day) { const v = day.dataset.day; CAL.sel = v; if (v !== 'late') { const [y, m] = v.split('-').map(Number); CAL.y = y; CAL.m = m - 1; } }
+  else return;
+  renderFrigo();
 };
 $('frigo').onclick = e => {
   const pend = e.target.closest('[data-edit],[data-open],[data-freeze],[data-thaw],[data-eat],[data-bin],[data-sel]');

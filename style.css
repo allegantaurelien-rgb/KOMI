@@ -1,14 +1,21 @@
 /* KOMI — interface façon application mobile */
 :root{
-  color-scheme:light dark;
+  color-scheme:light;
   --bg:#F1F5F2; --card:#FFFFFF; --ink:#12302A; --muted:#667F77; --line:#E1EAE5;
   --spruce:#1F4D43; --spruce2:#2F7A63; --paper:#FFFFFF; --navon:#1F4D43;
   --fresh:#3E9B6B; --soon:#E8A317; --urgent:#D6452B;
   --shadow:0 1px 2px rgba(18,48,42,.06),0 8px 22px rgba(18,48,42,.06);
   --radius:20px;
 }
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0D1614; --card:#16231F; --ink:#E7F1ED; --muted:#93AEA5; --line:#243630;
+    --spruce:#2F7A63; --spruce2:#3E9B6B; --paper:#1B2B26; --navon:#7FD3A8;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 22px rgba(0,0,0,.28);
+}
 @media (prefers-color-scheme:dark){
-  :root{
+  :root[data-theme="auto"]{
+    color-scheme:dark;
     --bg:#0D1614; --card:#16231F; --ink:#E7F1ED; --muted:#93AEA5; --line:#243630;
     --spruce:#2F7A63; --spruce2:#3E9B6B; --paper:#1B2B26; --navon:#7FD3A8;
     --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 22px rgba(0,0,0,.28);
@@ -46,7 +53,8 @@ section.on{display:block;animation:fade .25s ease}
 
 /* ---------- Boutons ---------- */
 .btn{border:1.5px solid var(--spruce);background:transparent;color:var(--spruce);border-radius:999px;padding:8px 15px;font-weight:600;font-size:14px;cursor:pointer;transition:transform .12s,background .15s}
-@media (prefers-color-scheme:dark){.btn{color:var(--navon);border-color:var(--navon)}}
+:root[data-theme="dark"] .btn{color:var(--navon);border-color:var(--navon)}
+@media (prefers-color-scheme:dark){:root[data-theme="auto"] .btn{color:var(--navon);border-color:var(--navon)}}
 .btn:active{transform:scale(.96)}
 .btn.fill{background:var(--spruce);border-color:var(--spruce);color:#fff}
 .btn.ghost{border-color:var(--line);color:var(--muted);background:var(--card)}
@@ -243,3 +251,40 @@ dialog h2{margin:0 0 12px;font-size:23px;letter-spacing:-.01em}
 #toast:popover-open{opacity:1}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+/* ---------- Vue calendrier ---------- */
+.viewseg{display:flex;background:var(--card);border-radius:999px;padding:4px;margin:0 0 12px;box-shadow:var(--shadow)}
+.viewseg button{flex:1;border:0;background:none;border-radius:999px;padding:9px 0;font-weight:700;font-size:14px;color:var(--muted);cursor:pointer;transition:background .2s,color .2s}
+.viewseg button.on{background:var(--spruce);color:#fff}
+#cal{background:var(--card);border-radius:24px;padding:12px 10px 14px;margin:0 0 14px;box-shadow:var(--shadow)}
+.calhead{display:flex;align-items:center;justify-content:space-between;padding:2px 2px 8px}
+.calhead>button{width:40px;height:40px;flex:none;border-radius:50%;border:0;background:var(--bg);color:var(--ink);font-size:24px;line-height:1;cursor:pointer}
+.calhead>button:active{transform:scale(.92)}
+.caltitle{font-weight:800;font-size:18px;text-transform:capitalize;text-align:center;line-height:1.2}
+.calnow{display:block;margin:3px auto 0;border:0;border-radius:999px;background:color-mix(in srgb,var(--spruce2) 16%,transparent);color:var(--spruce2);font-size:12px;font-weight:700;padding:3px 10px;cursor:pointer;text-transform:none}
+.calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px 0}
+.calwd{text-align:center;font-size:12px;font-weight:700;color:var(--muted);padding:4px 0 6px}
+.calday{border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:3px;padding:3px 0 5px;cursor:pointer;color:var(--ink)}
+.calday span{width:34px;height:34px;display:grid;place-items:center;border-radius:50%;font-weight:600;font-size:16px;transition:background .15s}
+.calday.out{opacity:.36}
+.calday.today span{color:var(--spruce2);font-weight:800;box-shadow:inset 0 0 0 2px var(--spruce2)}
+.calday.sel span{background:var(--spruce);color:#fff;box-shadow:none}
+.calday b{display:flex;gap:2px;height:6px;justify-content:center}
+.d{display:inline-block;width:6px;height:6px;border-radius:50%;flex:none}
+.d.urgent{background:var(--urgent)} .d.soon{background:var(--soon)} .d.fresh{background:var(--fresh)} .d.ddm{background:#7C8CD6}
+.d.mealdot{border-radius:2px;background:var(--ink);opacity:.7}
+.callegend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 13px;font-size:12px;color:var(--muted);padding:12px 6px 0}
+.callegend span{display:inline-flex;align-items:center;gap:5px}
+.calchip{margin-left:auto;border:0;border-radius:999px;background:color-mix(in srgb,var(--urgent) 14%,transparent);color:var(--urgent);font-weight:700;font-size:12.5px;padding:5px 11px;cursor:pointer}
+.calchip.on{background:var(--urgent);color:#fff}
+.calpanel{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+.calpanel:empty{display:none}
+.calday-head{font-weight:800;font-size:17px;padding:0 6px}
+.calday-head small{font-weight:600;font-size:13px;color:var(--muted);margin-left:6px}
+.calmeal{margin:8px 0 0;padding:9px 12px;border-radius:12px;background:var(--bg);font-size:14.5px}
+.empty.small{padding:26px 12px}
+.empty.small::before{font-size:30px;margin-bottom:6px}
+
+/* Réglage d'apparence */
+#themeSeg{margin:0 0 6px}
+#themeSeg button{flex:1}
